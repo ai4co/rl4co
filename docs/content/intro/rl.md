@@ -41,3 +41,12 @@ RL algorithms are additionally attached to an `RL4COTrainer`, a wrapper we made 
 - Multi-device hardware accelerator in distributed settings
 
 For instance, using mixed-precision training significantly decreases training time without sacrificing much convergence and enables us to leverage recent routines, e.g., FlashAttention.
+
+### Dataset sizes
+
+`val_data_size` and `test_data_size` limit file-backed evaluation datasets.
+The base environment wrapper selects up to the requested number of instances
+returned by each loader, independently for each named file. Batch shapes use the
+product of their dimensions. Calling `env.dataset(batch_size=[], phase="val")`
+or using `None` adds no extra limit. Environment-specific loading behavior still
+applies. File-backed training datasets retain their existing loading behavior.

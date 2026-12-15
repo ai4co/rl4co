@@ -1,6 +1,7 @@
 import abc
 
 from collections.abc import Iterable
+from math import prod
 from os.path import join as pjoin
 
 import torch
@@ -234,6 +235,11 @@ class RL4COEnvBase(EnvBase, metaclass=abc.ABCMeta):
     def dataset(self, batch_size=[], phase="train", filename=None):
         """Return a dataset of observations
         Generates the dataset if it does not exist, otherwise loads it from file
+
+        For file-backed validation and test data, batch_size limits the number of
+        instances returned by the loader, separately for each file. Batch shapes
+        use the product of their dimensions. None or an empty batch_size adds no
+        extra limit. Environment-specific loading behavior still applies.
         """
         if filename is not None:
             log.info(f"Overriding dataset filename from {filename}")
@@ -253,11 +259,11 @@ class RL4COEnvBase(EnvBase, metaclass=abc.ABCMeta):
                 if isinstance(f, Iterable) and not isinstance(f, str):
                     names = getattr(self, f"{phase}_dataloader_names")
                     return {
-                        name: self.dataset_cls(self.load_data(_f, batch_size))
+                        name: self._load_dataset(_f, batch_size, phase)
                         for name, _f in zip(names, f)
                     }
                 else:
-                    td = self.load_data(f, batch_size)
+                    return self._load_dataset(f, batch_size, phase)
             except FileNotFoundError:
                 log.error(
                     f"Provided file name {f} not found. Make sure to provide a file in the right path first or "
@@ -265,6 +271,16 @@ class RL4COEnvBase(EnvBase, metaclass=abc.ABCMeta):
                 )
                 td = self.generator(batch_size)
 
+        return self.dataset_cls(td)
+
+    def _load_dataset(self, filename, batch_size, phase):
+        """Apply the requested size after environment-specific file preprocessing."""
+        td = self.load_data(filename, batch_size)
+        if phase in ("val", "test"):
+            if isinstance(batch_size, int):
+                td = td[:batch_size]
+            elif batch_size is not None and len(batch_size) > 0:
+                td = td[: prod(batch_size)]
         return self.dataset_cls(td)
 
     def transform(self):
