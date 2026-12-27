@@ -128,7 +128,9 @@ def get_num_starts(td, env_name=None):
 def select_start_nodes(td, env, num_starts):
     """Node selection strategy as proposed in POMO (Kwon et al. 2020)
     and extended in SymNCO (Kim et al. 2022).
-    Selects different start nodes for each batch element
+    Selects different start nodes for each batch element in start-major order.
+    For OP, use the first feasible customers in index order, sampling with
+    replacement if any batch element has too few feasible customers.
 
     Args:
         td: TensorDict containing the data. We may need to access the available actions to select the start nodes
@@ -148,16 +150,15 @@ def select_start_nodes(td, env, num_starts):
             torch.arange(num_starts, device=td.device).repeat_interleave(td.shape[0]) % num_loc + 1
         )
         if env.name == "op":
-            if (td["action_mask"][..., 1:].float().sum(-1) < num_starts).any():
-                # for the orienteering problem, we may have some nodes that are not available
-                # so we need to resample from the distribution of available nodes
-                selected = (
-                    torch.multinomial(
-                        td["action_mask"][..., 1:].float(), num_starts, replacement=True
-                    )
-                    + 1
-                )  # re-add depot index
-                selected = rearrange(selected, "b n -> (n b)")
+            feasible = td["action_mask"][..., 1:]
+            if num_starts > feasible.size(-1) or not feasible[..., :num_starts].all():
+                if (feasible.sum(-1) < num_starts).any():
+                    starts = torch.multinomial(feasible.float(), num_starts, replacement=True)
+                else:
+                    # Move feasible customers first without changing their relative order.
+                    order = feasible.int().argsort(descending=True, stable=True)
+                    starts = order[..., :num_starts]
+                selected = rearrange(starts + 1, "b n -> (n b)")
     return selected
 
 
