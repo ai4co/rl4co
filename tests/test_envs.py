@@ -63,6 +63,38 @@ def test_routing(env_cls, batch_size=2, size=20):
     assert reward.shape == (batch_size,)
 
 
+@pytest.mark.parametrize("num_starts", [2, 3, 4])
+def test_op_select_start_nodes(num_starts):
+    env = OPEnv(generator_params={"num_loc": 4, "max_length": 1.0})
+    # Only customers within half the length budget can be visited and returned from.
+    td = env.reset(
+        TensorDict(
+            {
+                "depot": torch.zeros(2, 2),
+                "locs": torch.tensor(
+                    [
+                        [[0.8, 0.0], [0.2, 0.0], [0.3, 0.0], [0.4, 0.0]],
+                        [[0.1, 0.0], [0.9, 0.0], [0.3, 0.0], [0.4, 0.0]],
+                    ]
+                ),
+                "prize": torch.ones(2, 4),
+                "max_length": torch.ones(2),
+            },
+            batch_size=[2],
+        )
+    )
+    assert td["action_mask"].tolist() == [
+        [True, False, True, True, True],
+        [True, True, False, True, True],
+    ]
+
+    starts = env.select_start_nodes(td, num_starts).view(num_starts, 2).T
+    assert (starts != 0).all()
+    assert td["action_mask"].gather(1, starts).all()
+    if num_starts <= 3:
+        assert starts.tolist() == [[2, 3, 4][:num_starts], [1, 3, 4][:num_starts]]
+
+
 @pytest.mark.parametrize(
     "variant",
     [
