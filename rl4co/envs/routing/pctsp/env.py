@@ -26,12 +26,12 @@ class PCTSPEnv(RL4COEnvBase):
         - current total prize
         - current total penalty
         - visited nodes
-        - prize required to visit a node
+        - minimum total prize required before returning to the depot
         - the current step
 
     Constraints:
         - the tour starts and ends at the depot
-        - the vehicle cannot visit nodes exceed the remaining prize
+        - the vehicle can return to the depot after meeting the prize target or visiting all nodes
 
     Finish Condition:
         - the vehicle back to the depot
@@ -136,9 +136,9 @@ class PCTSPEnv(RL4COEnvBase):
 
     @staticmethod
     def get_action_mask(td: TensorDict) -> torch.Tensor:
-        """Cannot visit depot if not yet collected 1 total prize and there are unvisited nodes"""
+        """Allow depot return once the prize target is met or all customer nodes have been visited."""
         mask = td["visited"] | td["visited"][..., 0:1]
-        mask[..., 0] = (td["cur_total_prize"] < 1.0) & (
+        mask[..., 0] = (td["cur_total_prize"] < td["prize_required"]) & (
             td["visited"][..., 1:].int().sum(-1) < td["visited"][..., 1:].size(-1)
         )
         return ~(mask > 0)  # Invert mask, since 1 means feasible action
@@ -183,7 +183,7 @@ class PCTSPEnv(RL4COEnvBase):
 
         # Either prize constraint should be satisfied or all prizes should be visited
         assert (
-            (p.sum(-1) >= 1 - 1e-5)
+            (p.sum(-1) >= td["prize_required"] - 1e-5)
             | (
                 sorted_actions.size(-1) - (sorted_actions == 0).int().sum(-1)
                 == (td["locs"].size(-2) - 1)
